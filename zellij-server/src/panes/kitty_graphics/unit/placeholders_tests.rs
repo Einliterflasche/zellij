@@ -26,10 +26,17 @@ fn table_is_sorted_for_binary_search() {
 
 #[test]
 fn diacritic_lookup() {
+    // positions in kitty's rowcolumn-diacritics.txt, which has 297 entries
+    assert_eq!(KITTY_DIACRITICS.len(), 297);
     assert_eq!(diacritic_index('\u{0305}'), Some(0));
     assert_eq!(diacritic_index('\u{030D}'), Some(1));
-    assert_eq!(diacritic_index('\u{1D244}'), Some(297));
+    assert_eq!(diacritic_index('\u{AAC1}'), Some(275));
+    assert_eq!(diacritic_index('\u{FE20}'), Some(276));
+    assert_eq!(diacritic_index('\u{10A0F}'), Some(283));
+    assert_eq!(diacritic_index('\u{1D244}'), Some(296));
     assert_eq!(diacritic_index('a'), None);
+    // a combining mark that is not in kitty's table
+    assert_eq!(diacritic_index('\u{FB1E}'), None);
 }
 
 #[test]

@@ -7534,6 +7534,39 @@ fn kitty_unicode_placeholders_are_blanked_for_the_host_terminal() {
 }
 
 #[test]
+fn kitty_unicode_placeholders_decode_every_row_and_column_mark() {
+    use crate::panes::kitty_graphics::{KITTY_DIACRITICS, PLACEHOLDER_CHAR};
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    // every mark of the protocol's table has to end up on the placeholder
+    // cell it follows and decode to its position in the table, or images
+    // break from the first row or column whose mark does not
+    for (index, mark) in KITTY_DIACRITICS.iter().enumerate() {
+        let mark = char::from_u32(*mark).unwrap();
+        let cell = format!(
+            "\x1b[H\x1b[2K\x1b[38;5;42m{}{}{}\x1b[0m",
+            PLACEHOLDER_CHAR, mark, mark
+        );
+        feed_kitty_bytes(
+            &mut grid,
+            &mut vte_parser,
+            &mut interceptor,
+            cell.as_bytes(),
+        );
+        let runs = grid.scan_placeholder_runs();
+        assert_eq!(runs.len(), 1, "mark U+{:04X}", mark as u32);
+        let (y, run) = &runs[0];
+        assert_eq!(
+            (*y, run.start_x, run.length, run.image_row, run.start_column),
+            (0, 0, 1, index as u32, index as u32),
+            "mark U+{:04X}",
+            mark as u32
+        );
+    }
+}
+
+#[test]
 fn kitty_placement_survives_text_overwrite_and_erase() {
     let (mut grid, _kitty_image_store) = new_kitty_grid(20, 40);
     let mut vte_parser = vt_parser::Parser::new();
