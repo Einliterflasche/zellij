@@ -7567,6 +7567,32 @@ fn kitty_unicode_placeholders_decode_every_row_and_column_mark() {
 }
 
 #[test]
+fn kitty_unicode_placeholders_take_the_image_id_from_any_foreground_form() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    // basic, bright, 256-color and 24-bit foregrounds, one cell each, a
+    // default-colored placeholder (no image id) in between
+    let cells = format!(
+        "\x1b[31m{p}\x1b[39m{p}\x1b[92m{p}\x1b[38;5;200m{p}\x1b[38;2;1;2;3m{p}\x1b[0m",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        cells.as_bytes(),
+    );
+    let ids: Vec<(usize, u32)> = grid
+        .scan_placeholder_runs()
+        .iter()
+        .map(|(_, run)| (run.start_x, run.image_id))
+        .collect();
+    assert_eq!(ids, vec![(0, 1), (2, 10), (3, 200), (4, 0x010203)]);
+}
+
+#[test]
 fn kitty_placement_survives_text_overwrite_and_erase() {
     let (mut grid, _kitty_image_store) = new_kitty_grid(20, 40);
     let mut vte_parser = vt_parser::Parser::new();

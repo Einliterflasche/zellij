@@ -2295,12 +2295,15 @@ impl Grid {
         use crate::panes::kitty_graphics::{
             decode_placeholder, PlaceholderCell, NO_PLACEMENT_ID, PLACEHOLDER_CHAR,
         };
+        // the 24 bits a color carries: an RGB value, or the palette index
+        // of a 256-color (SGR 38;5;n) or basic (SGR 30-37, 90-97) color
         fn color_bits(color: Option<AnsiCode>) -> Option<u32> {
             match color {
                 Some(AnsiCode::RgbCode((r, g, b))) => {
                     Some(((r as u32) << 16) | ((g as u32) << 8) | b as u32)
                 },
                 Some(AnsiCode::ColorIndex(index)) => Some(index as u32),
+                Some(AnsiCode::NamedColor(color)) => Some(color.palette_index() as u32),
                 _ => None,
             }
         }

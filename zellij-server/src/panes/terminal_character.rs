@@ -114,6 +114,28 @@ pub enum NamedColor {
 }
 
 impl NamedColor {
+    /// The color's index in the 256-color palette: 0-7 for the basic
+    /// colors, 8-15 for the bright ones.
+    pub fn palette_index(self) -> u8 {
+        match self {
+            NamedColor::Black => 0,
+            NamedColor::Red => 1,
+            NamedColor::Green => 2,
+            NamedColor::Yellow => 3,
+            NamedColor::Blue => 4,
+            NamedColor::Magenta => 5,
+            NamedColor::Cyan => 6,
+            NamedColor::White => 7,
+            NamedColor::BrightBlack => 8,
+            NamedColor::BrightRed => 9,
+            NamedColor::BrightGreen => 10,
+            NamedColor::BrightYellow => 11,
+            NamedColor::BrightBlue => 12,
+            NamedColor::BrightMagenta => 13,
+            NamedColor::BrightCyan => 14,
+            NamedColor::BrightWhite => 15,
+        }
+    }
     fn to_foreground_ansi_code(self) -> String {
         let v = match self {
             NamedColor::Black => 30,
