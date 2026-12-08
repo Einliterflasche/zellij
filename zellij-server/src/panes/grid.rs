@@ -4660,9 +4660,10 @@ impl Grid {
         }
         self.kitty_grid.note_command_handled();
         let parsed = self.kitty_parser.parse(raw)?;
-        let (result, was_query) = match parsed {
+        let (result, was_query, was_delete) = match parsed {
             Ok(command) => {
                 let was_query = command.action == KittyAction::Query;
+                let was_delete = command.action == KittyAction::Delete;
                 // U=1 marks a virtual placement: the image has no
                 // position of its own -- the placeholder cells the app
                 // prints are the placement, and the render pass paints
@@ -4688,17 +4689,20 @@ impl Grid {
                         if result.is_ok() {
                             self.mark_for_rerender();
                         }
-                        (result, was_query)
+                        (result, was_query, was_delete)
                     } else {
-                        (self.execute_kitty_command(command), was_query)
+                        (self.execute_kitty_command(command), was_query, was_delete)
                     }
                 } else {
-                    (self.execute_kitty_command(command), was_query)
+                    (self.execute_kitty_command(command), was_query, was_delete)
                 }
             },
-            Err(e) => (Err(e), false),
+            Err(e) => (Err(e), false, false),
         };
+        // a delete is not answered, whether it matched anything or not: an
+        // application that deletes without q=2 expects no reply to read
         let reply_bytes = match &result {
+            _ if was_delete => None,
             Ok(reply) => format_kitty_reply(reply, was_query),
             Err(error) => format_kitty_error(error),
         };

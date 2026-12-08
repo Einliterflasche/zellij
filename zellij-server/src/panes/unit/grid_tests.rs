@@ -7632,6 +7632,46 @@ fn kitty_unicode_placeholders_are_blanks_in_exported_text() {
 }
 
 #[test]
+fn kitty_delete_is_not_answered() {
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        &kitty_apc(
+            "a=T,U=1,f=32,s=20,v=20,i=42,c=2,r=1,q=2",
+            &rgba_raster(20, 20),
+        ),
+    );
+    let cells = format!(
+        "\x1b[38;5;42m{p}\u{0305}{p}\x1b[0m",
+        p = crate::panes::kitty_graphics::PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        cells.as_bytes(),
+    );
+    assert_eq!(grid.placeholder_kitty_chunks(0, 0).len(), 1);
+    assert!(grid.pending_messages_to_pty.is_empty());
+    // neither a delete that matches nothing nor one that frees an image:
+    // an application deleting without q=2 reads no reply
+    for delete in ["a=d,d=i,i=7", "a=d,d=I,i=42"] {
+        feed_kitty_bytes(
+            &mut grid,
+            &mut vte_parser,
+            &mut interceptor,
+            &kitty_apc(delete, b""),
+        );
+        assert!(grid.pending_messages_to_pty.is_empty(), "{}", delete);
+    }
+    assert!(grid.placeholder_kitty_chunks(0, 0).is_empty());
+}
+
+#[test]
 fn kitty_placement_survives_text_overwrite_and_erase() {
     let (mut grid, _kitty_image_store) = new_kitty_grid(20, 40);
     let mut vte_parser = vt_parser::Parser::new();
