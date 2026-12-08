@@ -718,6 +718,7 @@ impl Pane for TerminalPane {
         let mut character_under_cursor = self
             .grid
             .get_character_under_cursor()
+            .map(|character| character.for_host())
             .unwrap_or(EMPTY_TERMINAL_CHARACTER);
         character_under_cursor.styles.update(|styles| {
             styles.background = Some(cursor_color.into());

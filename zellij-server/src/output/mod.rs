@@ -3668,7 +3668,11 @@ impl OutputBuffer {
         row: &Row,
         viewport_width: usize,
     ) -> Vec<TerminalCharacter> {
-        let mut terminal_characters: Vec<TerminalCharacter> = row.columns.iter().cloned().collect();
+        let mut terminal_characters: Vec<TerminalCharacter> = row
+            .columns
+            .iter()
+            .map(TerminalCharacter::for_host)
+            .collect();
         // pad row
         let row_width = row.width();
         if row_width < viewport_width {

@@ -7442,6 +7442,292 @@ fn kitty_cursor_unmoved_with_c1() {
 }
 
 #[test]
+fn kitty_unicode_placeholders_render_image_rows() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    // a 30x40 px image in a 3x2 cell placement fills it exactly (cells are 10x20)
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        &kitty_apc(
+            "a=T,U=1,f=32,s=30,v=40,i=42,c=3,r=2,q=2",
+            &rgba_raster(30, 40),
+        ),
+    );
+    // the protocol's own example: only the first cell of each row names its
+    // row, the rest inherit row and next column from the cell to the left
+    let rows = format!(
+        "\x1b[38;5;42m{p}\u{0305}{p}{p}\r\n{p}\u{030D}{p}{p}\x1b[0m",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        rows.as_bytes(),
+    );
+    let mut chunks = grid.placeholder_kitty_chunks(0, 0);
+    chunks.sort_by_key(|chunk| chunk.cell_y);
+    let geometry: Vec<_> = chunks
+        .iter()
+        .map(|chunk| {
+            (
+                chunk.cell_x,
+                chunk.cell_y,
+                chunk.source_px_x,
+                chunk.source_px_y,
+                chunk.source_px_width,
+                chunk.source_px_height,
+            )
+        })
+        .collect();
+    assert_eq!(geometry, vec![(0, 0, 0, 0, 30, 20), (0, 1, 0, 20, 30, 20)]);
+}
+
+#[test]
+fn kitty_unicode_placeholders_letterbox_the_image_in_its_box() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    // a square image in a 30x40 px box scales to 30x30, centered 5 px down
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        &kitty_apc(
+            "a=T,U=1,f=32,s=20,v=20,i=42,c=3,r=2,q=2",
+            &rgba_raster(20, 20),
+        ),
+    );
+    let rows = format!(
+        "\x1b[38;5;42m{p}\u{0305}{p}{p}\r\n{p}\u{030D}{p}{p}\x1b[0m",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        rows.as_bytes(),
+    );
+    let mut chunks = grid.placeholder_kitty_chunks(0, 0);
+    chunks.sort_by_key(|chunk| chunk.cell_y);
+    let geometry: Vec<_> = chunks
+        .iter()
+        .map(|chunk| {
+            (
+                chunk.cell_y,
+                chunk.source_px_y,
+                chunk.source_px_height,
+                chunk.cell_offset_y,
+                chunk.scaled_image.map(|key| key.size),
+            )
+        })
+        .collect();
+    assert_eq!(
+        geometry,
+        vec![
+            (0, 0, 15, 5, Some((30, 30))),
+            (1, 15, 15, 0, Some((30, 30)))
+        ]
+    );
+}
+
+#[test]
+fn kitty_unicode_placeholders_past_a_shrunk_edge_are_not_painted() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    // a full-screen app (alternate screen) with an image at column 30; the pane
+    // then narrows to 20 columns, as when a new pane is split off beside it.
+    // The alternate screen keeps the cells past the new edge, so the scan has
+    // to stop at the width or the image is painted over the neighbouring pane.
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 40);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    feed_kitty_bytes(&mut grid, &mut vte_parser, &mut interceptor, b"\x1b[?1049h");
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        &kitty_apc(
+            "a=T,U=1,f=32,s=20,v=20,i=42,c=2,r=1,q=2",
+            &rgba_raster(20, 20),
+        ),
+    );
+    let row = format!(
+        "\x1b[1;31H\x1b[38;5;42m{p}\u{0305}{p}\x1b[0m",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(&mut grid, &mut vte_parser, &mut interceptor, row.as_bytes());
+    assert_eq!(grid.placeholder_kitty_chunks(0, 0).len(), 1);
+    grid.change_size(10, 20);
+    assert!(grid.placeholder_kitty_chunks(0, 0).is_empty());
+}
+
+#[test]
+fn kitty_unicode_placeholders_are_blanked_for_the_host_terminal() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    let text = format!("\x1b[38;5;42m{}\u{0305}\u{0305}x", PLACEHOLDER_CHAR);
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        text.as_bytes(),
+    );
+    let (chunks, _, _) = grid.read_changes(0, 0);
+    let text: String = chunks[0]
+        .terminal_characters
+        .iter()
+        .take(2)
+        .map(|character| character.text().into_owned())
+        .collect();
+    assert_eq!(text, " x");
+}
+
+#[test]
+fn kitty_unicode_placeholders_decode_every_row_and_column_mark() {
+    use crate::panes::kitty_graphics::{KITTY_DIACRITICS, PLACEHOLDER_CHAR};
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    // every mark of the protocol's table has to end up on the placeholder
+    // cell it follows and decode to its position in the table, or images
+    // break from the first row or column whose mark does not
+    for (index, mark) in KITTY_DIACRITICS.iter().enumerate() {
+        let mark = char::from_u32(*mark).unwrap();
+        let cell = format!(
+            "\x1b[H\x1b[2K\x1b[38;5;42m{}{}{}\x1b[0m",
+            PLACEHOLDER_CHAR, mark, mark
+        );
+        feed_kitty_bytes(
+            &mut grid,
+            &mut vte_parser,
+            &mut interceptor,
+            cell.as_bytes(),
+        );
+        let runs = grid.scan_placeholder_runs();
+        assert_eq!(runs.len(), 1, "mark U+{:04X}", mark as u32);
+        let (y, run) = &runs[0];
+        assert_eq!(
+            (*y, run.start_x, run.length, run.image_row, run.start_column),
+            (0, 0, 1, index as u32, index as u32),
+            "mark U+{:04X}",
+            mark as u32
+        );
+    }
+}
+
+#[test]
+fn kitty_unicode_placeholders_take_the_image_id_from_any_foreground_form() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    // basic, bright, 256-color and 24-bit foregrounds, one cell each, a
+    // default-colored placeholder (no image id) in between
+    let cells = format!(
+        "\x1b[31m{p}\x1b[39m{p}\x1b[92m{p}\x1b[38;5;200m{p}\x1b[38;2;1;2;3m{p}\x1b[0m",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        cells.as_bytes(),
+    );
+    let ids: Vec<(usize, u32)> = grid
+        .scan_placeholder_runs()
+        .iter()
+        .map(|(_, run)| (run.start_x, run.image_id))
+        .collect();
+    assert_eq!(ids, vec![(0, 1), (2, 10), (3, 200), (4, 0x010203)]);
+}
+
+#[test]
+fn kitty_unicode_placeholders_are_blanks_in_exported_text() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    let text = format!(
+        "a\x1b[38;5;42m{p}\u{0305}\u{0305}{p}\u{0305}\u{030D}\x1b[0mb",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        text.as_bytes(),
+    );
+    // screen dumps (also what edit-scrollback opens in the editor) and the
+    // pane contents handed to plugins show what is on screen: blanks
+    let plain = [
+        grid.dump_screen(false),
+        grid.pane_contents(false, None).viewport[0].clone(),
+    ];
+    for text in plain {
+        assert_eq!(text.trim_end(), "a  b");
+    }
+    let styled = [
+        grid.dump_screen_with_ansi(false),
+        grid.pane_contents_with_ansi(false, None).viewport[0].clone(),
+    ];
+    for text in styled {
+        assert!(text.contains("  "), "{:?}", text);
+        assert!(
+            !text.contains(PLACEHOLDER_CHAR) && !text.contains('\u{0305}'),
+            "{:?}",
+            text
+        );
+    }
+}
+
+#[test]
+fn kitty_delete_is_not_answered() {
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        &kitty_apc(
+            "a=T,U=1,f=32,s=20,v=20,i=42,c=2,r=1,q=2",
+            &rgba_raster(20, 20),
+        ),
+    );
+    let cells = format!(
+        "\x1b[38;5;42m{p}\u{0305}{p}\x1b[0m",
+        p = crate::panes::kitty_graphics::PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        cells.as_bytes(),
+    );
+    assert_eq!(grid.placeholder_kitty_chunks(0, 0).len(), 1);
+    assert!(grid.pending_messages_to_pty.is_empty());
+    // neither a delete that matches nothing nor one that frees an image:
+    // an application deleting without q=2 reads no reply
+    for delete in ["a=d,d=i,i=7", "a=d,d=I,i=42"] {
+        feed_kitty_bytes(
+            &mut grid,
+            &mut vte_parser,
+            &mut interceptor,
+            &kitty_apc(delete, b""),
+        );
+        assert!(grid.pending_messages_to_pty.is_empty(), "{}", delete);
+    }
+    assert!(grid.placeholder_kitty_chunks(0, 0).is_empty());
+}
+
+#[test]
 fn kitty_placement_survives_text_overwrite_and_erase() {
     let (mut grid, _kitty_image_store) = new_kitty_grid(20, 40);
     let mut vte_parser = vt_parser::Parser::new();

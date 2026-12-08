@@ -114,6 +114,28 @@ pub enum NamedColor {
 }
 
 impl NamedColor {
+    /// The color's index in the 256-color palette: 0-7 for the basic
+    /// colors, 8-15 for the bright ones.
+    pub fn palette_index(self) -> u8 {
+        match self {
+            NamedColor::Black => 0,
+            NamedColor::Red => 1,
+            NamedColor::Green => 2,
+            NamedColor::Yellow => 3,
+            NamedColor::Blue => 4,
+            NamedColor::Magenta => 5,
+            NamedColor::Cyan => 6,
+            NamedColor::White => 7,
+            NamedColor::BrightBlack => 8,
+            NamedColor::BrightRed => 9,
+            NamedColor::BrightGreen => 10,
+            NamedColor::BrightYellow => 11,
+            NamedColor::BrightBlue => 12,
+            NamedColor::BrightMagenta => 13,
+            NamedColor::BrightCyan => 14,
+            NamedColor::BrightWhite => 15,
+        }
+    }
     fn to_foreground_ansi_code(self) -> String {
         let v = match self {
             NamedColor::Black => 30,
@@ -1428,6 +1450,32 @@ impl TerminalCharacter {
                     out.push_str(&text);
                 }
             },
+        }
+    }
+
+    /// The cell as the host terminal is to draw it. A kitty image
+    /// placeholder cell goes there as a blank with the cell's styles: the
+    /// image is drawn over it, and sent as it is the host would resolve it
+    /// against its own image ids.
+    pub fn for_host(&self) -> TerminalCharacter {
+        if self.character == crate::panes::kitty_graphics::PLACEHOLDER_CHAR {
+            TerminalCharacter::new_styled(' ', self.styles.clone())
+        } else {
+            self.clone()
+        }
+    }
+
+    /// The cell's text for whatever leaves the pane as text: screen dumps,
+    /// copied selections, the contents handed to plugins. A kitty image
+    /// placeholder cell is a blank there, as it is on screen under its
+    /// image: its code points are image ids and coordinates that mean
+    /// nothing outside this pane.
+    #[inline]
+    pub fn push_exported_text_to(&self, out: &mut String) {
+        if self.character == crate::panes::kitty_graphics::PLACEHOLDER_CHAR {
+            out.push(' ');
+        } else {
+            self.push_text_to(out);
         }
     }
 
