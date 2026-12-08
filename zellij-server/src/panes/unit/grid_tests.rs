@@ -7593,6 +7593,45 @@ fn kitty_unicode_placeholders_take_the_image_id_from_any_foreground_form() {
 }
 
 #[test]
+fn kitty_unicode_placeholders_are_blanks_in_exported_text() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    let text = format!(
+        "a\x1b[38;5;42m{p}\u{0305}\u{0305}{p}\u{0305}\u{030D}\x1b[0mb",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        text.as_bytes(),
+    );
+    // screen dumps (also what edit-scrollback opens in the editor) and the
+    // pane contents handed to plugins show what is on screen: blanks
+    let plain = [
+        grid.dump_screen(false),
+        grid.pane_contents(false, None).viewport[0].clone(),
+    ];
+    for text in plain {
+        assert_eq!(text.trim_end(), "a  b");
+    }
+    let styled = [
+        grid.dump_screen_with_ansi(false),
+        grid.pane_contents_with_ansi(false, None).viewport[0].clone(),
+    ];
+    for text in styled {
+        assert!(text.contains("  "), "{:?}", text);
+        assert!(
+            !text.contains(PLACEHOLDER_CHAR) && !text.contains('\u{0305}'),
+            "{:?}",
+            text
+        );
+    }
+}
+
+#[test]
 fn kitty_placement_survives_text_overwrite_and_erase() {
     let (mut grid, _kitty_image_store) = new_kitty_grid(20, 40);
     let mut vte_parser = vt_parser::Parser::new();

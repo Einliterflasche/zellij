@@ -1453,6 +1453,32 @@ impl TerminalCharacter {
         }
     }
 
+    /// The cell as the host terminal is to draw it. A kitty image
+    /// placeholder cell goes there as a blank with the cell's styles: the
+    /// image is drawn over it, and sent as it is the host would resolve it
+    /// against its own image ids.
+    pub fn for_host(&self) -> TerminalCharacter {
+        if self.character == crate::panes::kitty_graphics::PLACEHOLDER_CHAR {
+            TerminalCharacter::new_styled(' ', self.styles.clone())
+        } else {
+            self.clone()
+        }
+    }
+
+    /// The cell's text for whatever leaves the pane as text: screen dumps,
+    /// copied selections, the contents handed to plugins. A kitty image
+    /// placeholder cell is a blank there, as it is on screen under its
+    /// image: its code points are image ids and coordinates that mean
+    /// nothing outside this pane.
+    #[inline]
+    pub fn push_exported_text_to(&self, out: &mut String) {
+        if self.character == crate::panes::kitty_graphics::PLACEHOLDER_CHAR {
+            out.push(' ');
+        } else {
+            self.push_text_to(out);
+        }
+    }
+
     pub fn for_each_char(&self, mut f: impl FnMut(char)) {
         f(self.character);
         match self.attached() {

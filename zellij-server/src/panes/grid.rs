@@ -693,7 +693,7 @@ macro_rules! dump_screen {
                 .unwrap_or(true);
             let mut s = String::with_capacity(line.columns.len());
             for x in &line.columns {
-                x.push_text_to(&mut s);
+                x.push_exported_text_to(&mut s);
             }
             if ends_a_logical_line {
                 buf.push_str(&s.trim_end_matches(' '));
@@ -744,7 +744,7 @@ macro_rules! dump_screen_with_ansi {
                     write!(buf, "{}", tc.styles).unwrap();
                     last_styles = Some(tc.styles.clone());
                 }
-                tc.push_text_to(&mut buf);
+                tc.push_exported_text_to(&mut buf);
             }
             is_first = false;
         }
@@ -4035,14 +4035,7 @@ impl Grid {
             for terminal_character in &row.columns {
                 let character_end = terminal_col + terminal_character.width();
                 if terminal_col < end_column && character_end > start_column {
-                    // kitty image placeholder cells carry image ids, not text
-                    if terminal_character.character
-                        == crate::panes::kitty_graphics::PLACEHOLDER_CHAR
-                    {
-                        line_selection.push(' ');
-                    } else {
-                        terminal_character.push_text_to(&mut line_selection);
-                    }
+                    terminal_character.push_exported_text_to(&mut line_selection);
                 }
 
                 terminal_col = character_end;
@@ -5323,7 +5316,7 @@ impl Grid {
         let row_text = |row: &Row| -> String {
             let mut s = String::with_capacity(row.columns.len());
             for x in &row.columns {
-                x.push_text_to(&mut s);
+                x.push_exported_text_to(&mut s);
             }
             s
         };
@@ -5386,7 +5379,7 @@ impl Grid {
                     write!(buf, "{}", tc.styles).unwrap();
                     last_styles = Some(tc.styles.clone());
                 }
-                tc.push_text_to(&mut buf);
+                tc.push_exported_text_to(&mut buf);
             }
             if last_styles.is_some() {
                 buf.push_str("\u{1b}[m");

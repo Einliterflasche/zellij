@@ -3664,18 +3664,10 @@ impl OutputBuffer {
         row: &Row,
         viewport_width: usize,
     ) -> Vec<TerminalCharacter> {
-        // kitty image placeholder cells reach the host as blanks: the image is drawn over
-        // them, and forwarded as-is the host would resolve them against its own image ids
         let mut terminal_characters: Vec<TerminalCharacter> = row
             .columns
             .iter()
-            .map(|character| {
-                if character.character == crate::panes::kitty_graphics::PLACEHOLDER_CHAR {
-                    TerminalCharacter::new_styled(' ', character.styles.clone())
-                } else {
-                    character.clone()
-                }
-            })
+            .map(TerminalCharacter::for_host)
             .collect();
         // pad row
         let row_width = row.width();
