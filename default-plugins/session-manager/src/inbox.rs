@@ -20,7 +20,8 @@ pub const SESSION_MAX_WIDTH: usize = 16;
 pub const PANE_MAX_WIDTH: usize = 20;
 pub const MIN_PANE_WIDTH: usize = 6;
 pub const MIN_TEXT_WIDTH: usize = 12;
-pub const TAB_SWITCH_HINT: &str = "<TAB> switch";
+pub const TAB_SWITCH_KEY: &str = "<Shift TAB>";
+pub const TAB_SWITCH_HINT: &str = "<Shift TAB> switch";
 pub const INBOX_DETAILS_ROOM: usize = 36;
 pub const EMPTY_INBOX_TEXT: &str = "Nothing in the inbox";
 pub const LIST_MIN_COLS: usize = 20;
@@ -1419,7 +1420,7 @@ impl Inbox {
     ) {
         let (inbox, sessions) = self.tab_titles(sessions);
         let base = format!(" {} │ {}", inbox, sessions);
-        let tab_hint = [TAB_SWITCH_HINT, "<TAB>", ""]
+        let tab_hint = [TAB_SWITCH_HINT, TAB_SWITCH_KEY, ""]
             .into_iter()
             .find(|hint| base.width() + 2 + hint.width() < cols)
             .unwrap_or("");
@@ -1444,7 +1445,7 @@ impl Inbox {
         }
         if !tab_hint.is_empty() {
             let hint_start = sessions_range.end + 2;
-            text = text.color_range(3, hint_start..hint_start + "<TAB>".chars().count());
+            text = text.color_range(3, hint_start..hint_start + TAB_SWITCH_KEY.chars().count());
         }
         print_text_with_coordinates(text, x, y, Some(cols.max(1)), None);
         let mut line_end = x + line.width();
