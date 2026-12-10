@@ -924,7 +924,7 @@ impl State {
             hint("<type>", "search or name a new session"),
         ];
         if self.shows_browser_tabs() {
-            secondary.push(hint("<TAB>", "inbox"));
+            secondary.push(hint(inbox::TAB_SWITCH_KEY, "inbox"));
         }
         if !self.is_welcome_screen {
             secondary.push(hint("<ESC>", "close"));
@@ -3036,8 +3036,9 @@ impl State {
             hints.push(hint("<Shift ←↓↑→>", "scroll the preview"));
         }
         if all {
+            hints.push(hint("<TAB>", "select the next one"));
             if self.shows_browser_tabs() {
-                hints.push(hint("<TAB>", "switch to the inbox"));
+                hints.push(hint(inbox::TAB_SWITCH_KEY, "switch to the inbox"));
             }
             hints.push(hint("<Ctrl c>", "clear the search"));
             hints.push(hint("<F1>", "this list"));
@@ -3063,7 +3064,7 @@ impl State {
                 .collect();
             hints.push(hint("<↓↑>", "select"));
             if self.shows_browser_tabs() {
-                hints.push(hint("<TAB>", "sessions"));
+                hints.push(hint(inbox::TAB_SWITCH_KEY, "sessions"));
             }
             hints.push(hint("<ESC>", "close"));
             hints.push(hint("<?>", "all keys"));
@@ -3147,7 +3148,8 @@ impl State {
                 on_off(self.inbox.show_quiet)
             ),
         ));
-        hints.push(hint("<TAB>", "switch to sessions"));
+        hints.push(hint("<TAB>", "select the next one"));
+        hints.push(hint(inbox::TAB_SWITCH_KEY, "switch to sessions"));
         hints.push(hint("<?>", "this list"));
         hints
     }
@@ -3471,9 +3473,8 @@ impl State {
         {
             match key.bare_key {
                 BareKey::Tab
-                    if key.has_no_modifiers()
-                        && self.shows_browser_tabs()
-                        && self.single_screen_state.search_term.is_empty() =>
+                    if key.has_only_modifiers(&[KeyModifier::Shift])
+                        && self.shows_browser_tabs() =>
                 {
                     self.switch_browser_tab(BrowserTab::Inbox);
                     Some(true)
@@ -3491,7 +3492,7 @@ impl State {
                     self.tree_move(-1);
                     Some(true)
                 },
-                BareKey::Down if key.has_no_modifiers() => {
+                BareKey::Down | BareKey::Tab if key.has_no_modifiers() => {
                     self.tree_move(1);
                     Some(true)
                 },
@@ -4063,8 +4064,8 @@ impl State {
         let live = self.inbox.shows_live_view();
         match key.bare_key {
             BareKey::Esc if plain => self.size_down(),
-            BareKey::Tab if plain => self.switch_browser_tab(BrowserTab::Sessions),
-            BareKey::Down if plain => self.inbox.move_selection(1),
+            BareKey::Tab if shift => self.switch_browser_tab(BrowserTab::Sessions),
+            BareKey::Down | BareKey::Tab if plain => self.inbox.move_selection(1),
             BareKey::Up if plain => self.inbox.move_selection(-1),
             BareKey::PageDown if plain => self.inbox.move_selection(10),
             BareKey::PageUp if plain => self.inbox.move_selection(-10),
@@ -4538,6 +4539,66 @@ mod live_view_state_tests {
 
     fn alt_enter() -> KeyWithModifier {
         KeyWithModifier::new(BareKey::Enter).with_alt_modifier()
+    }
+
+    fn shift_tab() -> KeyWithModifier {
+        KeyWithModifier::new(BareKey::Tab).with_shift_modifier()
+    }
+
+    #[test]
+    fn tab_selects_the_next_inbox_item_like_the_down_arrow() {
+        let selected = |state: &State| state.inbox.selected_item().map(|i| i.session.clone());
+        let mut with_tab = browser();
+        let mut with_down = browser();
+        assert_eq!(selected(&with_tab), Some("api".to_owned()));
+        assert!(with_tab.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        assert!(with_down.handle_key(KeyWithModifier::new(BareKey::Down)));
+        assert_eq!(selected(&with_tab), Some("web".to_owned()));
+        assert_eq!(selected(&with_tab), selected(&with_down));
+        assert_eq!(
+            with_tab.inbox.tab,
+            BrowserTab::Inbox,
+            "tab stays in the inbox"
+        );
+    }
+
+    #[test]
+    fn shift_tab_switches_between_the_inbox_and_the_sessions() {
+        let mut state = browser();
+        assert!(state.handle_key(shift_tab()));
+        assert_eq!(state.inbox.tab, BrowserTab::Sessions);
+        assert!(state.handle_key(shift_tab()));
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+    }
+
+    #[test]
+    fn the_key_hints_name_shift_tab_for_switching_and_tab_for_selecting() {
+        let mut state = browser();
+        let label_of = |hints: &[help::Hint], key: &str| {
+            hints
+                .iter()
+                .find(|hint| hint.key == key)
+                .map(|hint| hint.label.clone())
+        };
+        let inbox_keys = state.inbox_hints(true);
+        assert_eq!(
+            label_of(&inbox_keys, "<Shift TAB>").as_deref(),
+            Some("switch to sessions")
+        );
+        assert_eq!(
+            label_of(&inbox_keys, "<TAB>").as_deref(),
+            Some("select the next one")
+        );
+        state.switch_browser_tab(BrowserTab::Sessions);
+        let session_keys = state.sessions_hints(true);
+        assert_eq!(
+            label_of(&session_keys, "<Shift TAB>").as_deref(),
+            Some("switch to the inbox")
+        );
+        assert_eq!(
+            label_of(&session_keys, "<TAB>").as_deref(),
+            Some("select the next one")
+        );
     }
 
     #[test]
@@ -5109,6 +5170,37 @@ mod sessions_live_view_tests {
         state.render_plugin(ROWS, COLS);
         assert!(state.handle_mouse(Mouse::LeftClick(api_line, api_column)));
         assert_eq!(state.single_screen_state.selected_index, None);
+    }
+
+    #[test]
+    fn tab_selects_the_next_session_like_the_down_arrow() {
+        let mut with_tab = sessions_browser();
+        let mut with_down = sessions_browser();
+        assert_eq!(with_tab.tree_cursor(), Some(0));
+        assert!(with_tab.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        assert!(with_down.handle_key(KeyWithModifier::new(BareKey::Down)));
+        with_tab.render_plugin(ROWS, COLS);
+        with_down.render_plugin(ROWS, COLS);
+        assert_eq!(with_tab.tree_cursor(), Some(1));
+        assert_eq!(with_tab.tree_cursor(), with_down.tree_cursor());
+        assert_eq!(
+            with_tab.inbox.tab,
+            BrowserTab::Sessions,
+            "tab stays in the sessions"
+        );
+        assert_eq!(
+            with_tab.single_screen_state.search_term, "",
+            "tab does not fill in a session name"
+        );
+    }
+
+    #[test]
+    fn shift_tab_switches_to_the_inbox_even_with_a_search_typed() {
+        let mut state = sessions_browser();
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Char('a'))));
+        assert_eq!(state.single_screen_state.search_term, "a");
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab).with_shift_modifier()));
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
     }
 
     #[test]
