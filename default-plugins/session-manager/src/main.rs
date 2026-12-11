@@ -3666,8 +3666,12 @@ impl State {
                     self.tree_move(-1);
                     Some(true)
                 },
-                BareKey::Down | BareKey::Tab if key.has_no_modifiers() => {
+                BareKey::Down if key.has_no_modifiers() => {
                     self.tree_move(1);
+                    Some(true)
+                },
+                BareKey::Tab if key.has_no_modifiers() => {
+                    self.tree_select_next_wrapping();
                     Some(true)
                 },
                 BareKey::PageUp if key.has_no_modifiers() => {
@@ -3791,6 +3795,14 @@ impl State {
             next -= 1;
         }
         self.tree_select(next);
+    }
+    fn tree_select_next_wrapping(&mut self) {
+        let last = self.panel.tree.rows.len().saturating_sub(1);
+        if self.tree_cursor() == Some(last) {
+            self.tree_select(0);
+        } else {
+            self.tree_move(1);
+        }
     }
     fn tree_right(&mut self) {
         let Some(cursor) = self.tree_cursor() else {
@@ -4240,7 +4252,8 @@ impl State {
         match key.bare_key {
             BareKey::Esc if plain => self.size_down(),
             BareKey::Tab if shift => self.switch_browser_tab(BrowserTab::Sessions),
-            BareKey::Down | BareKey::Tab if plain => self.inbox.move_selection(1),
+            BareKey::Down if plain => self.inbox.move_selection(1),
+            BareKey::Tab if plain => self.inbox.select_next_wrapping(),
             BareKey::Up if plain => self.inbox.move_selection(-1),
             BareKey::PageDown if plain => self.inbox.move_selection(10),
             BareKey::PageUp if plain => self.inbox.move_selection(-10),
@@ -4773,6 +4786,26 @@ mod live_view_state_tests {
             BrowserTab::Inbox,
             "tab stays in the inbox"
         );
+    }
+
+    #[test]
+    fn tab_on_the_last_inbox_item_selects_the_first_one_again() {
+        let selected = |state: &State| state.inbox.selected_item().map(|i| i.session.clone());
+        let mut state = browser();
+        let first = selected(&state);
+        let mut seen = vec![first.clone()];
+        loop {
+            assert!(state.handle_key(KeyWithModifier::new(BareKey::Down)));
+            if selected(&state) == *seen.last().unwrap() {
+                break;
+            }
+            seen.push(selected(&state));
+        }
+        assert!(seen.len() > 1, "the inbox has more than one item");
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        assert_eq!(selected(&state), first, "tab goes back to the top");
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        assert_eq!(selected(&state), seen[1]);
     }
 
     #[test]
@@ -5407,6 +5440,34 @@ mod sessions_live_view_tests {
         assert_eq!(
             with_tab.single_screen_state.search_term, "",
             "tab does not fill in a session name"
+        );
+    }
+
+    #[test]
+    fn tab_on_the_last_session_row_selects_the_first_one_again() {
+        let mut state = sessions_browser();
+        state.render_plugin(ROWS, COLS);
+        let last = state.panel.tree.rows.len() - 1;
+        assert!(last > 0, "the list has more than one row");
+        let mut visited = vec![0];
+        while state.tree_cursor() != Some(last) {
+            assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab)));
+            state.render_plugin(ROWS, COLS);
+            let cursor = state.tree_cursor().expect("a row is selected");
+            assert!(cursor > *visited.last().unwrap(), "tab moves down");
+            assert!(!state.panel.tree.is_heading(cursor));
+            visited.push(cursor);
+        }
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        state.render_plugin(ROWS, COLS);
+        assert_eq!(state.tree_cursor(), Some(0), "tab goes back to the top");
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::End)));
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Down)));
+        state.render_plugin(ROWS, COLS);
+        assert_eq!(
+            state.tree_cursor(),
+            Some(last),
+            "the down arrow stops on the last row"
         );
     }
 

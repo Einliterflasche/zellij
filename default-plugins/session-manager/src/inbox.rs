@@ -1154,6 +1154,16 @@ impl Inbox {
         self.selection = Some(ItemKey::of(&self.items()[order[next]]));
     }
 
+    pub fn select_next_wrapping(&mut self) {
+        let order = self.ordered();
+        let on_last = self
+            .selected_position(&order)
+            .map(|current| current + 1 == order.len())
+            .unwrap_or(false);
+        let delta = if on_last { -(order.len() as isize) } else { 1 };
+        self.move_selection(delta);
+    }
+
     pub fn selected_item(&self) -> Option<&GlobalAttentionItem> {
         let order = self.ordered();
         self.selected_position(&order)
